@@ -2177,6 +2177,16 @@ HttpResponse ServerState::handle_generic_run(const std::string & body_text) {
         return json_response(task_result_json(timed_result.result, timed_result.wall_ms));
     }
 
+    // Finish a lazy/cold model load before starting the keepalive grace period.
+    // Otherwise load time counts against the grace interval and a cold request
+    // that fails validation (for example unsupported audio_input or a missing
+    // required field) can cross the interval and be reported as HTTP 200 with a
+    // post-commit error body instead of its normal 4xx/5xx status.
+    {
+        BusyGuard::Lock preload_lock = acquire_model_run(model, busy_timeout_ms);
+        ensure_model_loaded_locked(model);
+    }
+
     // Keepalive mode for long generic tasks behind proxies with an origin
     // response timeout (for example Cloudflare's ~125 s tunnel timeout). Run the
     // task on a worker while the handler waits up to one keepalive interval. If

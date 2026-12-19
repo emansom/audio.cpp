@@ -2288,6 +2288,10 @@ HttpResponse ParallelServerState::handle_generic_run(const std::string & body_te
         return json_response(task_result_json(timed_result.result, timed_result.wall_ms));
     }
 
+    // See ServerState::handle_generic_run: finish lazy model loading before the
+    // keepalive grace interval so cold validation failures keep their status.
+    ensure_model_loaded_locked(model);
+
     // See ServerState::handle_generic_run: start the task while preserving the
     // request lease, wait one interval for the normal response, then fall back to
     // chunked leading-JSON-whitespace keepalives until the task result is ready.
