@@ -36,9 +36,11 @@
 #include <cstdint>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -2271,16 +2273,60 @@ HttpResponse ParallelServerState::handle_generic_run(const std::string & body_te
     if (inline_audio) {
         parsed_request.audio_input = std::move(*inline_audio);
     }
-    const auto request = apply_default_request_options(
+    auto request = apply_default_request_options(
         model.config.default_request_options,
         parallel_drop_unsupported_language_option(
             std::move(parsed_request),
             effective_json,
             model.accepts_language));
-    const auto timed_result = model_run_mode(model) == engine::runtime::RunMode::Streaming
-        ? run_streaming_model(model, request, {}, busy_timeout_ms, request_lease)
-        : run_model(model, request, busy_timeout_ms, request_lease);
-    return json_response(task_result_json(timed_result.result, timed_result.wall_ms));
+    const bool streaming_mode = model_run_mode(model) == engine::runtime::RunMode::Streaming;
+    const int keepalive_ms = config_.task_run_keepalive_ms;
+    if (keepalive_ms <= 0) {
+        const auto timed_result = streaming_mode
+            ? run_streaming_model(model, request, {}, busy_timeout_ms, request_lease)
+            : run_model(model, request, busy_timeout_ms, request_lease);
+        return json_response(task_result_json(timed_result.result, timed_result.wall_ms));
+    }
+
+    // See ServerState::handle_generic_run: start the task while preserving the
+    // request lease, wait one interval for the normal response, then fall back to
+    // chunked leading-JSON-whitespace keepalives until the task result is ready.
+    struct PendingTaskResult {
+        std::future<TimedTaskResult> future;
+    };
+    LoadedModel * model_ptr = &model;
+    auto future = std::async(std::launch::async,
+        [this, model_ptr, request = std::move(request), busy_timeout_ms, streaming_mode,
+         request_lease]() -> TimedTaskResult {
+            return streaming_mode
+                ? run_streaming_model(*model_ptr, request, {}, busy_timeout_ms, request_lease)
+                : run_model(*model_ptr, request, busy_timeout_ms, request_lease);
+        });
+    if (future.wait_for(std::chrono::milliseconds(keepalive_ms)) == std::future_status::ready) {
+        const auto timed_result = future.get();
+        return json_response(task_result_json(timed_result.result, timed_result.wall_ms));
+    }
+    auto pending = std::make_shared<PendingTaskResult>();
+    pending->future = std::move(future);
+    HttpResponse response;
+    response.status = 200;
+    response.content_type = "application/json";
+    response.stream_body = [pending, keepalive_ms](HttpStreamWriter & writer) {
+        writer.write(" ");
+        while (pending->future.wait_for(std::chrono::milliseconds(keepalive_ms)) !=
+               std::future_status::ready) {
+            writer.write(" ");
+        }
+        std::string body;
+        try {
+            const auto timed_result = pending->future.get();
+            body = task_result_json(timed_result.result, timed_result.wall_ms);
+        } catch (const std::exception & ex) {
+            body = error_response(500, ex.what(), "server_error").body;
+        }
+        writer.write(body);
+    };
+    return response;
 }
 
 HttpResponse ParallelServerState::handle_generic_batch(const std::string & body_text) {

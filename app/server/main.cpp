@@ -140,6 +140,7 @@ void print_help() {
         << "audiocpp_server [--config <server.json>] [--ui] [--host <ip|unix:path>] [--port <port>] [--backend <backend>]\n"
         << "                [--device <id> | --device-name <name>] [--list-devices [--json]] [--threads <n>] [--busy-timeout-ms <ms>]\n"
         << "                [--max-loaded-models <n>] [--idle-unload-ms <ms>] [--min-free-memory-mb <mb>]\n"
+        << "                [--task-run-keepalive-ms <ms>]\n"
         << "                [--model-spec-override <json-or-directory|embedded>] [--voice-dir <directory>]\n"
         << "                [--frontend-listener <name>] [--frontend-option key=value]\n"
         << "                [--model <path> --family <family>] [--model-id <id>] [--task <task>] [--mode offline|streaming]\n"
@@ -179,6 +180,10 @@ void print_help() {
         << "  --idle-unload-ms <ms>            unload all resident models after this many ms without\n"
         << "                                   any model load/run; default 0 (disabled), next request\n"
         << "                                   reloads lazily\n"
+        << "  --task-run-keepalive-ms <ms>     for POST /v1/tasks/run, commit a chunked HTTP 200\n"
+        << "                                   JSON response after this long and write one space\n"
+        << "                                   every interval until the task finishes; default 0\n"
+        << "                                   (disabled; normal buffered JSON response)\n"
         << "  --min-free-memory-mb <mb>        refuse a model load unless host and GPU each keep at\n"
         << "                                   least this many MiB free after the load; default 0\n"
         << "                                   (guard disabled)\n"
@@ -369,6 +374,9 @@ int main(int argc, char ** argv) {
         if (const auto idle_unload_ms = arg_value(argc, argv, "--idle-unload-ms")) {
             config.idle_unload_ms = std::stoi(*idle_unload_ms);
         }
+        if (const auto task_run_keepalive_ms = arg_value(argc, argv, "--task-run-keepalive-ms")) {
+            config.task_run_keepalive_ms = std::stoi(*task_run_keepalive_ms);
+        }
         if (const auto min_free_memory_mb = arg_value(argc, argv, "--min-free-memory-mb")) {
             config.min_free_memory_mb = std::stoi(*min_free_memory_mb);
         }
@@ -407,6 +415,9 @@ int main(int argc, char ** argv) {
         }
         if (config.idle_unload_ms < 0) {
             throw std::runtime_error("--idle-unload-ms must be >= 0 (0 disables idle unload)");
+        }
+        if (config.task_run_keepalive_ms < 0) {
+            throw std::runtime_error("--task-run-keepalive-ms must be >= 0 (0 disables keepalives)");
         }
         if (config.min_free_memory_mb < 0) {
             throw std::runtime_error("--min-free-memory-mb must be >= 0 (0 disables the memory guard)");

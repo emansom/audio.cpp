@@ -309,6 +309,8 @@ ServerConfig parse_server_config(const std::filesystem::path & path, bool parall
     config.busy_timeout_ms = engine::io::json::optional_i32(root, "busy_timeout_ms", config.busy_timeout_ms);
     config.max_loaded_models = engine::io::json::optional_i32(root, "max_loaded_models", config.max_loaded_models);
     config.idle_unload_ms = engine::io::json::optional_i32(root, "idle_unload_ms", config.idle_unload_ms);
+    config.task_run_keepalive_ms = engine::io::json::optional_i32(
+        root, "task_run_keepalive_ms", config.task_run_keepalive_ms);
     config.min_free_memory_mb = engine::io::json::optional_i32(root, "min_free_memory_mb", config.min_free_memory_mb);
     if (const auto * value = root.find("resample_kernel_cache_mb")) {
         // Not require_i32: it narrows first, so 4294967296 would become 0 and disable the cache.
@@ -371,6 +373,9 @@ ServerConfig parse_server_config(const std::filesystem::path & path, bool parall
     }
     if (config.idle_unload_ms < 0) {
         throw std::runtime_error("server idle_unload_ms must be >= 0 (0 disables idle unload)");
+    }
+    if (config.task_run_keepalive_ms < 0) {
+        throw std::runtime_error("server task_run_keepalive_ms must be >= 0 (0 disables keepalives)");
     }
     if (config.min_free_memory_mb < 0) {
         throw std::runtime_error("server min_free_memory_mb must be >= 0 (0 disables the memory guard)");

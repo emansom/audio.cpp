@@ -540,6 +540,48 @@ void test_busy_timeout_defaults_and_overrides() {
         "busy_timeout_ms accepts 0 to disable the guard");
 }
 
+void test_task_run_keepalive_defaults_and_overrides() {
+    const auto root = make_temp_root();
+
+    const auto default_path = write_config(
+        root, "task_run_keepalive_default.json", std::string("{") + kMinimalModel + "}");
+    require(
+        minitts::server::load_server_config(default_path).task_run_keepalive_ms == 0,
+        "task_run_keepalive_ms defaults to 0 (disabled) when omitted");
+
+    const auto override_path = write_config(
+        root,
+        "task_run_keepalive_override.json",
+        std::string(R"JSON({"task_run_keepalive_ms": 5000,)JSON") + kMinimalModel + "}");
+    require(
+        minitts::server::load_server_config(override_path).task_run_keepalive_ms == 5000,
+        "task_run_keepalive_ms is read from the config");
+
+    const auto disabled_path = write_config(
+        root,
+        "task_run_keepalive_disabled.json",
+        std::string(R"JSON({"task_run_keepalive_ms": 0,)JSON") + kMinimalModel + "}");
+    require(
+        minitts::server::load_server_config(disabled_path).task_run_keepalive_ms == 0,
+        "task_run_keepalive_ms accepts 0 to disable keepalives");
+}
+
+void test_negative_task_run_keepalive_is_rejected() {
+    const auto root = make_temp_root();
+    const auto config_path = write_config(
+        root,
+        "task_run_keepalive_negative.json",
+        std::string(R"JSON({"task_run_keepalive_ms": -1,)JSON") + kMinimalModel + "}");
+
+    bool rejected = false;
+    try {
+        (void) minitts::server::load_server_config(config_path);
+    } catch (const std::runtime_error & error) {
+        rejected = std::string(error.what()).find("task_run_keepalive_ms") != std::string::npos;
+    }
+    require(rejected, "negative task_run_keepalive_ms is rejected");
+}
+
 void test_max_request_body_defaults_and_overrides() {
     const auto root = make_temp_root();
 
@@ -1486,6 +1528,8 @@ int main() {
         test_missing_default_preset_name_is_rejected();
         test_duplicate_json_keys_are_rejected();
         test_busy_timeout_defaults_and_overrides();
+        test_task_run_keepalive_defaults_and_overrides();
+        test_negative_task_run_keepalive_is_rejected();
         test_max_request_body_defaults_and_overrides();
         test_negative_max_request_body_is_rejected();
         test_unsafe_numeric_max_request_body_is_rejected();

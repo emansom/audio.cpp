@@ -116,6 +116,14 @@ struct ServerConfig {
     // max_loaded_models: that bounds peak residency, this frees memory during
     // quiet periods. The next request reloads lazily.
     int idle_unload_ms = 0;
+    // Interval in ms for leading-JSON-whitespace keepalives on POST /v1/tasks/run.
+    // 0 disables (default). When > 0, the handler runs the task in a worker and
+    // waits up to this interval for a normal response. If still running, it commits
+    // a chunked HTTP 200 JSON response and writes one space every interval until the
+    // task result (or an error object) is ready. This keeps intermediaries with
+    // origin response timeouts (e.g. Cloudflare's ~125 s tunnel timeout) from
+    // aborting long music generations. Leading whitespace is valid JSON.
+    int task_run_keepalive_ms = 0;
     // Minimum free memory (host and GPU, each) the server must retain after
     // loading a model, in MiB. Before every lazy load the server estimates the
     // model's resident footprint from its weights and refuses to load when

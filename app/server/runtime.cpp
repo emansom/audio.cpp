@@ -35,9 +35,11 @@
 #include <cstdint>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -2159,17 +2161,63 @@ HttpResponse ServerState::handle_generic_run(const std::string & body_text) {
     if (inline_audio) {
         parsed_request.audio_input = std::move(*inline_audio);
     }
-    const auto request = apply_default_request_options(
+    auto request = apply_default_request_options(
         model.config.default_request_options,
         drop_unsupported_language_option(
             std::move(parsed_request),
             effective_json,
             model.accepts_language));
     const auto busy_timeout_ms = parse_busy_timeout_override(body);
-    const auto timed_result = model_run_mode(model) == engine::runtime::RunMode::Streaming
-        ? run_streaming_model(model, request, {}, busy_timeout_ms)
-        : run_model(model, request, busy_timeout_ms);
-    return json_response(task_result_json(timed_result.result, timed_result.wall_ms));
+    const bool streaming_mode = model_run_mode(model) == engine::runtime::RunMode::Streaming;
+    const int keepalive_ms = config_.task_run_keepalive_ms;
+    if (keepalive_ms <= 0) {
+        const auto timed_result = streaming_mode
+            ? run_streaming_model(model, request, {}, busy_timeout_ms)
+            : run_model(model, request, busy_timeout_ms);
+        return json_response(task_result_json(timed_result.result, timed_result.wall_ms));
+    }
+
+    // Keepalive mode for long generic tasks behind proxies with an origin
+    // response timeout (for example Cloudflare's ~125 s tunnel timeout). Run the
+    // task on a worker while the handler waits up to one keepalive interval. If
+    // it finishes in time, return the normal buffered JSON response and status.
+    // Otherwise commit a chunked 200 JSON response and emit valid leading JSON
+    // whitespace every interval until the task result is ready.
+    struct PendingTaskResult {
+        std::future<TimedTaskResult> future;
+    };
+    LoadedModel * model_ptr = &model;
+    auto future = std::async(std::launch::async,
+        [this, model_ptr, request = std::move(request), busy_timeout_ms, streaming_mode]() -> TimedTaskResult {
+            return streaming_mode
+                ? run_streaming_model(*model_ptr, request, {}, busy_timeout_ms)
+                : run_model(*model_ptr, request, busy_timeout_ms);
+        });
+    if (future.wait_for(std::chrono::milliseconds(keepalive_ms)) == std::future_status::ready) {
+        const auto timed_result = future.get();
+        return json_response(task_result_json(timed_result.result, timed_result.wall_ms));
+    }
+    auto pending = std::make_shared<PendingTaskResult>();
+    pending->future = std::move(future);
+    HttpResponse response;
+    response.status = 200;
+    response.content_type = "application/json";
+    response.stream_body = [pending, keepalive_ms](HttpStreamWriter & writer) {
+        writer.write(" ");
+        while (pending->future.wait_for(std::chrono::milliseconds(keepalive_ms)) !=
+               std::future_status::ready) {
+            writer.write(" ");
+        }
+        std::string body;
+        try {
+            const auto timed_result = pending->future.get();
+            body = task_result_json(timed_result.result, timed_result.wall_ms);
+        } catch (const std::exception & ex) {
+            body = error_response(500, ex.what(), "server_error").body;
+        }
+        writer.write(body);
+    };
+    return response;
 }
 
 HttpResponse ServerState::handle_generic_batch(const std::string & body_text) {

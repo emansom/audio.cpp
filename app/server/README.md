@@ -515,6 +515,7 @@ file. Starting the full UI without a config enables lazy loading automatically.
 | `idle_unload_ms` | `0` | Unload resident models after the server has had no model load/run activity for this long; `0` disables it. | `--idle-unload-ms <ms>` |
 | `min_free_memory_mb` | `0` | Free-memory headroom in MiB required after an estimated model load; `0` disables the guard. | `--min-free-memory-mb <mb>` |
 | `resample_kernel_cache_mb` | `32` | MiB of resampling kernels kept for reuse across requests, evicting the least recently used first; `0` disables the cache. A kernel larger than the limit, such as the 84.5 MiB one for 44056 Hz to 16 kHz, is rebuilt on every request; raise the limit for such inputs. | `--resample-kernel-cache-mb <mb>` |
+| `task_run_keepalive_ms` | `0` | For `POST /v1/tasks/run`, run the task in a worker, wait this many milliseconds for a normal response, then (if still running) send a chunked HTTP 200 JSON response with one space byte every interval until the task result is ready. `0` disables (normal buffered response). | `--task-run-keepalive-ms <ms>` |
 
 > [!WARNING]
 > Lazy loading does not unload a model after each request. Used models stay
@@ -568,6 +569,31 @@ includes only route, format/query, and size/stream metadata. Choose a body limit
 that fits your expected uploads and host RAM. Values above `2^53 - 1` are rejected
 because the config JSON parser stores numbers as doubles. Live ingestion has
 its own [incremental body limits](api.md#post-v1audiotranscriptionslive).
+
+### Long-running generic task responses and keepalive
+
+Some deployments put the server behind a proxy with an origin response timeout
+(for example Cloudflare's roughly 100–125 s response timeout). A synchronous
+`POST /v1/tasks/run` for a music model can exceed that before the server has
+sent any response headers.
+
+Set `task_run_keepalive_ms` (or `--task-run-keepalive-ms <ms>`) to a positive
+value to make server-level `ServerState` and `--parallel-jobs` generic runs wait
+only that long for a normal response. If the task is still running, the server
+commits:
+
+- HTTP `200`, `Content-Type: application/json`, `Transfer-Encoding: chunked`
+- one leading space byte immediately and one every `task_run_keepalive_ms`
+- the normal `task_result_json` body unchanged when the task finishes
+
+Leading JSON whitespace is valid before the result object; the WebUI's
+`response.json()` and generic JSON clients parse it normally. Tasks that finish
+within the interval (including quick validation/model errors) keep their normal
+buffered status and body. Once headers have been committed, a later task
+failure is returned in the JSON body as an error object and the HTTP status
+remains `200`; clients that need to distinguish post-commit failures by status
+should leave this setting at `0`. The setting is disabled by default and does
+not alter streaming routes or `/v1/audio/speech`.
 
 ### Busy requests and timeouts
 
