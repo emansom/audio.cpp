@@ -6,6 +6,7 @@ import LiveAvatarPanel from './liveavatar/LiveAvatarPanel.svelte';
 import Yue2Panel from './yue2/Yue2Panel.svelte';
 import Yue2RsFtwPanel from './yue2/Yue2RsFtwPanel.svelte';
 import Drama3Panel from './fish_drama3/Drama3Panel.svelte';
+import HeartMuLaPanel from './heartmula/HeartMuLaPanel.svelte';
 import D1OmniPanel from './lfm_d1_omni/D1OmniPanel.svelte';
 import SoulXFlashHeadPanel from './soulx_flashhead/SoulXFlashHeadPanel.svelte';
 import LatentSyncPanel from './latentsync/LatentSyncPanel.svelte';
@@ -153,6 +154,16 @@ export const modelStudioPanels = {
     requestMode: 'yue2',
     blocksRunWhileUploading: false,
     replacesGenericControls: { text: true, genSource: true, language: true, duration: true, params: true }
+  },
+  heartmula: {
+    component: HeartMuLaPanel,
+    requestMode: 'default',
+    blocksRunWhileUploading: false,
+    replacesGenericControls: {
+      text: true,
+      genSource: true,
+      language: true
+    }
   },
   yue2: {
     component: Yue2Panel,

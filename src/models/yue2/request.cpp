@@ -240,7 +240,7 @@ void apply_options(
 
 Yue2Request normalize_request(Yue2Request out) {
     if (out.style.empty()) {
-        throw std::runtime_error("Yue2 requires non-empty style");
+        throw runtime::InvalidRequestError("Yue2 requires non-empty style");
     }
     return out;
 }
@@ -249,7 +249,7 @@ Yue2Request normalize_request(Yue2Request out) {
 
 Yue2Request parse_yue2_request(const runtime::TaskRequest & request, const Yue2GenerationConfig & defaults) {
     if (request.audio_input.has_value()) {
-        throw std::runtime_error("Yue2 does not consume audio_input");
+        throw runtime::InvalidRequestError("Yue2 does not consume audio_input");
     }
     if (!request.input_artifacts.empty()) {
         throw runtime::InvalidRequestError("Yue2 does not consume input artifacts");

@@ -606,7 +606,8 @@
   $: modelStudioPanel = modelStudioPanelConfig?.component;
   $: loraParamSpecs = paramSpecs.filter((spec) => spec.group === 'lora');
   $: genericParamSpecs = paramSpecs.filter((spec) => spec.group !== 'lora' &&
-    !(selected?.family === 'ace_step' && ['lora', 'lora_scale'].includes(spec.name)));
+    !(selected?.family === 'ace_step' && ['lora', 'lora_scale'].includes(spec.name)) &&
+    !(selected?.family === 'heartmula' && spec.name === 'tags'));
   $: replacesGenericControls = (modelStudioPanelConfig?.replacesGenericControls || noGenericControlReplacements) as GenericControlReplacements;
   $: usesYue2Request = modelStudioPanelConfig?.requestMode === 'yue2';
   $: usesPanelRequest = modelStudioPanelConfig?.requestMode === 'panel';
@@ -622,7 +623,7 @@
   $: needsSource = ['asr', 'vc', 'svc', 's2s', 'sep', 'vad', 'diar', 'align', 'midi', 'turn', 'wake', 'cls'].includes(selected?.task) ||
     isFireRedAudioEdit || selected?.family === 'liveavatar' || selected?.family === 'latentsync' || selected?.family === 'soulx_flashhead' || selected?.family === 'ditto' || selected?.family === 'talkinghead' ||
     (['auk', 'mulacover'].includes(selected?.family) && selected?.task === 'gen');
-  $: acceptsSource = needsSource || (selected?.task === 'gen' && !['moss_soundeffect', 'ace_music'].includes(selected.family) && !replacesGenericControls.genSource);
+  $: acceptsSource = needsSource || (selected?.task === 'gen' && !['moss_soundeffect', 'ace_music', 'heartmula'].includes(selected.family) && !replacesGenericControls.genSource);
   $: acceptsVideo = selected?.request_options?.includes('video') === true;
   $: needsVoice = (['clon', 'vc', 'svc'].includes(selected?.task) && selected?.family !== 'rvc') ||
     (selected?.task === 's2s' && ['personaplex', 'haru'].includes(selected?.family)) ||
@@ -1394,6 +1395,8 @@
         const configured = loadedModels.find((model) => model.id === selectedId)?.session_options;
         advancedValues = {
           ...advancedValues,
+          main_gguf: configured?.['yue2.model_gguf'] ?? advancedValues.main_gguf,
+          vae_gguf: configured?.['yue2.vae_gguf'] ?? advancedValues.vae_gguf,
           ar_lora: configured?.['yue2.ar_lora'] ?? '',
           ar_lora_scale: Number(configured?.['yue2.ar_lora_scale'] ?? 1),
           nar_lora: configured?.['yue2.nar_lora'] ?? '',
@@ -2398,6 +2401,12 @@
       if (lyricsRequired && !lyrics.trim()) {
         throw new StatusWarning(`${selected.display_name_en || selected.display_name} requires lyrics.`);
       }
+      if (selected.family === 'heartmula') {
+        if (!lyrics.trim()) throw new StatusWarning('HeartMuLa requires lyrics.');
+        if (!String(advancedValues.tags ?? '').trim()) {
+          throw new StatusWarning('HeartMuLa requires non-empty style tags.');
+        }
+      }
       if (selected.family === 'liveavatar') {
         if (!sourceFile) throw new StatusWarning('LiveAvatar requires driving audio.');
         if (!String(advancedValues.reference_image_path || '').trim()) {
@@ -2562,15 +2571,17 @@
       } else {
         if (needsSource && !audio) throw new StatusWarning('Choose a source audio file.');
         const request: Record<string, unknown> = { options };
-        if (['gen', 's2s', 'align'].includes(selected.task) && text.trim() && !usesYue2Request && !usesFixedChatPrompt && !['apollo', 'universr', 'reuse', 'realtime_reuse', 'voice_isolator', 'sidon', 'mossformer2'].includes(selected.family)) request.text = text;
+        if (['gen', 's2s', 'align'].includes(selected.task) && text.trim() && selected.family !== 'heartmula' && !usesYue2Request && !usesFixedChatPrompt && !['apollo', 'universr', 'reuse', 'realtime_reuse', 'voice_isolator', 'sidon', 'mossformer2'].includes(selected.family)) request.text = text;
         if (['gen', 's2s', 'align'].includes(selected.task) && language.trim() && !usesYue2Request && !['apollo', 'universr', 'reuse', 'realtime_reuse', 'voice_isolator', 'sidon', 'haru', 'magenta_realtime_3'].includes(selected.family)) request.language = language;
         if (selected.task === 'gen') {
           if (usesYue2Request) {
             request.lyrics = lyrics.trim();
           } else {
-            const resolvedText = requestText();
-            if (resolvedText) request.text = resolvedText;
-            if (lyrics.trim() && !['moss_soundeffect', 'magenta_realtime_3'].includes(selected.family)) request.lyrics = lyrics;
+            if (selected.family !== 'heartmula') {
+              const resolvedText = requestText();
+              if (resolvedText) request.text = resolvedText;
+            }
+            if (lyrics.trim() && !['moss_soundeffect', 'magenta_realtime_3'].includes(selected.family)) request.lyrics = lyrics.trim();
             if (!isFireRedAudioEdit && selected.family !== 'auk' && !(selected.family === 'magenta_realtime_3' && audio)) {
               options.duration_sec = duration;
             }

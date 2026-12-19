@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
-  import { jsonRequest, loadModel, models, runTask, unloadModel, uploadFile, type ModelPackageSize } from '$lib/api';
+  import { browserDecodeToWav } from '$lib/audio';
+  import { jsonRequest, loadModel, models, runTask, unloadModel, uploadFile, uploadWav, type ModelPackageSize } from '$lib/api';
   import MediaPreview from '$lib/MediaPreview.svelte';
   import LoraGroup from '$lib/LoraGroup.svelte';
   import type { Translator } from '$lib/i18n';
@@ -186,7 +187,8 @@
       cleanupModelId = entry.id;
       await refreshModels();
       coverStatus = 'Uploading source song...';
-      const audio = await uploadFile(coverAudioFile);
+      const wav = await browserDecodeToWav(coverAudioFile);
+      const audio = await uploadWav(wav);
       coverStatus = 'Transcribing source song to ABC with SheetSage2...';
       const result = await runTask({
         model: entry.id,
@@ -278,6 +280,7 @@
     }
   }
 
+  $: sheetSageAvailable = catalogEntries.some((entry) => entry.family === 'sheetsage2');
   $: residentYue2 = loadedModels.find((model) => model.id === modelId && model.loaded);
   $: componentSpecs = specsByName(componentParamNames, paramSpecs);
   $: componentChoiceStates = Object.fromEntries(componentSpecs.map((spec) => {
@@ -315,7 +318,8 @@
       <div class="yue2-field">
         <label for={'param-' + spec.name}>{localizedParameterText(spec, 'label', tr)}</label>
         <select id={'param-' + spec.name}
-          disabled={state?.missing}
+          disabled={state?.missing || !uiManaged}
+          title={!uiManaged ? 'Weights are fixed by the server configuration.' : ''}
           value={String(advancedValues[spec.name] ?? '')}
           on:change={(event) => setParameterValue(spec, event.currentTarget.value)}>
           {#if state?.missing}
@@ -439,9 +443,9 @@
         <div class="yue2-cover-head">
           <div>
             <strong>Cover source</strong>
-            <small>Use SheetSage2 + MERT2 to extract an editable ABC score from a song.</small>
+            <small>{#if sheetSageAvailable}Use SheetSage2 + MERT2 to extract an editable ABC score from a song.{:else}Cover extraction needs SheetSage2 in the server configuration; paste ABC manually below.{/if}</small>
           </div>
-          <button type="button" disabled={!coverAudioFile || coverRunning} on:click={transcribeCoverScore}>
+          <button type="button" disabled={!coverAudioFile || coverRunning || !sheetSageAvailable} on:click={transcribeCoverScore}>
             {coverRunning ? 'Transcribing...' : 'Extract ABC'}
           </button>
         </div>
