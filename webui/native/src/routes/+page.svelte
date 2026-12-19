@@ -1871,7 +1871,7 @@
     const resident = loadedModels.find((model) => model.id === entry.id && model.loaded);
     settingsReloadRequired = Boolean(resident && (
       !catalogPathMatches(modelPath, resident.path) ||
-      Object.entries(mergedSessionOptions(entry)).some(([key, value]) => resident.session_options?.[key] !== value) ||
+      !packageSessionOptionsMatch(entry, selectedPackageChoice(entry), resident) ||
       JSON.stringify(previousLoadOptions) !== JSON.stringify(importedLoadOptions)));
     await inspectPath();
     return entry;
